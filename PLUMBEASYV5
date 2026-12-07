@@ -2,19 +2,27 @@
 <html lang="en" class="scroll-smooth">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#0284c7" />
   <title>PLUMBEASY V5 — Hyper-Local Instant Plumbing Dispatch</title>
   <meta name="description" content="Find verified nearby plumbers in seconds with live GPS distance tracking, upfront transparent pricing, and instant booking." />
 
-  <!-- Tailwind CSS CDN for rapid Antigravity preview & styling -->
+  <!-- Relative PWA links for GitHub Pages subpath compatibility -->
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+
+  <!-- Tailwind CSS CDN -->
   <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Leaflet Map CSS & JS (OpenStreetMap) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
 
   <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-  <!-- Antigravity Design Tokens & Custom CSS -->
   <style>
     :root {
       --bg-primary: #f8fafc;
@@ -23,10 +31,8 @@
       --text-secondary: #475569;
       --accent-primary: #0284c7;
       --accent-hover: #0369a1;
-      --accent-soft: #e0f2fe;
       --border-subtle: #e2e8f0;
       --status-online: #10b981;
-      --status-urgent: #ef4444;
       --radius-card: 1rem;
       --shadow-elevated: 0 10px 25px -5px rgba(15, 23, 42, 0.08), 0 8px 10px -6px rgba(15, 23, 42, 0.04);
     }
@@ -35,6 +41,11 @@
       font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
       background-color: var(--bg-primary);
       color: var(--text-primary);
+      padding-bottom: 4.5rem;
+    }
+
+    @media (min-width: 768px) {
+      body { padding-bottom: 0; }
     }
 
     .font-mono-tech {
@@ -42,7 +53,7 @@
     }
 
     .glass-nav {
-      background: rgba(255, 255, 255, 0.88);
+      background: rgba(255, 255, 255, 0.92);
       backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border-subtle);
     }
@@ -60,7 +71,6 @@
       border-color: #bae6fd;
     }
 
-    /* Subtle pulse animation for live GPS indicator */
     @keyframes pulse-ring {
       0% { transform: scale(0.85); opacity: 0.8; }
       70% { transform: scale(1.6); opacity: 0; }
@@ -74,13 +84,18 @@
       background-color: var(--status-online);
       animation: pulse-ring 1.8s cubic-bezier(0.24, 0, 0.38, 1) infinite;
     }
+
+    .leaflet-container {
+      border-radius: 0.75rem;
+      z-index: 1;
+    }
   </style>
 </head>
 <body class="antialiased selection:bg-sky-100 selection:text-sky-900">
 
   <!-- Top Navigation Bar -->
   <header class="glass-nav sticky top-0 z-40">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5">
         <div class="w-9 h-9 rounded-xl bg-sky-600 flex items-center justify-center text-white font-extrabold shadow-sm">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24" aria-hidden="true">
@@ -93,13 +108,17 @@
         </div>
       </div>
 
-      <nav class="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
+      <nav class="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
         <a href="#user-setup" class="hover:text-sky-600 transition-colors">1. Your Details</a>
         <a href="#nearby-plumbers" class="hover:text-sky-600 transition-colors">2. Nearby Plumbers</a>
-        <a href="#pricing-guide" class="hover:text-sky-600 transition-colors">3. Transparent Rates</a>
+        <a href="#my-bookings" class="hover:text-sky-600 transition-colors">3. My Bookings</a>
+        <a href="#pricing-guide" class="hover:text-sky-600 transition-colors">4. Rates</a>
       </nav>
 
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2">
+        <button id="install-pwa-btn" onclick="triggerPwaInstall()" class="hidden text-xs font-semibold px-3 py-2 rounded-full bg-sky-600 text-white hover:bg-sky-700 transition-all cursor-pointer">
+          Install App
+        </button>
         <button id="header-gps-btn" onclick="detectUserLocation()" class="inline-flex items-center gap-2 text-xs sm:text-sm font-semibold px-3.5 py-2 rounded-full bg-slate-900 text-white hover:bg-slate-800 transition-all shadow-sm cursor-pointer">
           <span class="relative flex h-2.5 w-2.5 gps-pulse">
             <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-400"></span>
@@ -112,48 +131,57 @@
 
   <main>
     <!-- Hero Section -->
-    <section class="relative overflow-hidden pt-10 pb-14 sm:pt-14 sm:pb-20 bg-gradient-to-b from-sky-50/70 via-white to-slate-50 border-b border-slate-200/80">
+    <section class="relative overflow-hidden pt-8 pb-12 sm:pt-12 sm:pb-16 bg-gradient-to-b from-sky-50/70 via-white to-slate-50 border-b border-slate-200/80">
       <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div class="grid lg:grid-cols-12 gap-10 items-center">
+        <div class="grid lg:grid-cols-12 gap-8 items-start">
 
-          <!-- Hero Left Copy -->
-          <div class="lg:col-span-7 space-y-6">
+          <!-- Hero Left Copy + Live Map -->
+          <div class="lg:col-span-7 space-y-5">
             <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-sky-100/80 border border-sky-200 text-sky-800 text-xs font-semibold">
               <span>⚡ Live GPS Dispatch Engine v5.0</span>
               <span class="text-sky-400">•</span>
-              <span>Zero Hidden Callout Fees</span>
+              <span>GitHub Pages PWA Ready</span>
             </div>
 
-            <h1 class="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-slate-900 leading-[1.1]">
+            <h1 class="text-3xl sm:text-5xl font-extrabold tracking-tight text-slate-900 leading-[1.12]">
               Burst pipe or leak? <br/>
               <span class="text-sky-600">Verified plumbers</span> at your door in minutes.
             </h1>
 
-            <p class="text-base sm:text-lg text-slate-600 max-w-2xl leading-relaxed">
-              PLUMBEASY V5 uses real-time geolocation to match you with background-verified plumbing specialists nearby, complete with upfront itemized pricing and live ETA tracking.
+            <p class="text-sm sm:text-base text-slate-600 max-w-2xl leading-relaxed">
+              PLUMBEASY V5 uses real-time geolocation to match you with nearby plumbing specialists, complete with upfront itemized pricing, issue photo capture, and interactive OpenStreetMap pinning.
             </p>
 
             <!-- Trust Metrics Strip -->
-            <div class="grid grid-cols-3 gap-4 pt-2 max-w-lg">
+            <div class="grid grid-cols-3 gap-3 pt-1 max-w-lg">
               <div class="p-3 rounded-xl bg-white border border-slate-200/80 shadow-xs">
-                <div class="text-xl sm:text-2xl font-extrabold text-slate-900">18 min</div>
-                <div class="text-xs text-slate-500 font-medium">Avg. Arrival Time</div>
+                <div class="text-lg sm:text-2xl font-extrabold text-slate-900">18 min</div>
+                <div class="text-[11px] text-slate-500 font-medium">Avg. Arrival ETA</div>
               </div>
               <div class="p-3 rounded-xl bg-white border border-slate-200/80 shadow-xs">
-                <div class="text-xl sm:text-2xl font-extrabold text-slate-900">100%</div>
-                <div class="text-xs text-slate-500 font-medium">Upfront Rate Lock</div>
+                <div class="text-lg sm:text-2xl font-extrabold text-slate-900">100%</div>
+                <div class="text-[11px] text-slate-500 font-medium">Upfront Rate Lock</div>
               </div>
               <div class="p-3 rounded-xl bg-white border border-slate-200/80 shadow-xs">
-                <div class="text-xl sm:text-2xl font-extrabold text-slate-900">4.9 ★</div>
-                <div class="text-xs text-slate-500 font-medium">Verified Pro Rating</div>
+                <div class="text-lg sm:text-2xl font-extrabold text-slate-900">4.9 ★</div>
+                <div class="text-[11px] text-slate-500 font-medium">Sample Pro Rating</div>
               </div>
+            </div>
+
+            <!-- Interactive Map Card -->
+            <div class="card-surface p-3.5">
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-800">Interactive Dispatch Map (Tap map to pin location)</span>
+                <span id="map-mode-badge" class="text-[11px] font-mono-tech text-sky-700 bg-sky-50 px-2 py-0.5 rounded">Reference Pin</span>
+              </div>
+              <div id="dispatch-map" class="w-full h-56 sm:h-64 bg-slate-100 rounded-xl"></div>
             </div>
           </div>
 
           <!-- Hero Right: User Details & Geolocation Card -->
           <div id="user-setup" class="lg:col-span-5">
-            <div class="card-surface p-6 sm:p-7 shadow-xl border-slate-200">
-              <div class="flex items-center justify-between mb-5">
+            <div class="card-surface p-5 sm:p-6 shadow-xl border-slate-200">
+              <div class="flex items-center justify-between mb-4">
                 <div>
                   <h2 class="text-lg font-bold text-slate-900">Your Service Details</h2>
                   <p class="text-xs text-slate-500">Enter your info &amp; pin location for exact quotes</p>
@@ -164,7 +192,7 @@
               </div>
 
               <!-- Geolocation Status Banner -->
-              <div id="geo-status-box" class="mb-4 p-3.5 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
+              <div id="geo-status-box" class="mb-4 p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between gap-3">
                 <div class="flex items-start gap-2.5">
                   <svg class="w-5 h-5 text-sky-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
                     <path stroke-linecap="round" stroke-linejoin="round" d="M15 10.5a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z" />
@@ -172,7 +200,7 @@
                   </svg>
                   <div>
                     <div id="geo-title" class="text-xs font-bold text-slate-800">Location not locked yet</div>
-                    <div id="geo-coords" class="text-[11px] font-mono-tech text-slate-500">Tap "Use My GPS" to calculate distances</div>
+                    <div id="geo-coords" class="text-[11px] font-mono-tech text-slate-500">Tap "Use My GPS" or click the map</div>
                   </div>
                 </div>
                 <button type="button" onclick="detectUserLocation()" class="shrink-0 px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold transition-colors cursor-pointer">
@@ -185,19 +213,19 @@
                 <div class="grid sm:grid-cols-2 gap-3">
                   <div>
                     <label for="user-name" class="block text-xs font-semibold text-slate-700 mb-1">Full Name *</label>
-                    <input type="text" id="user-name" required placeholder="e.g., Arjun Reddy"
+                    <input type="text" id="user-name" required placeholder="e.g., Arjun Reddy" oninput="saveProfileDraft()"
                       class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white" />
                   </div>
                   <div>
                     <label for="user-phone" class="block text-xs font-semibold text-slate-700 mb-1">Mobile Number *</label>
-                    <input type="tel" id="user-phone" required placeholder="+91 98765 43210"
+                    <input type="tel" id="user-phone" required placeholder="+91 98765 43210" oninput="saveProfileDraft()"
                       class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white" />
                   </div>
                 </div>
 
                 <div>
                   <label for="user-address" class="block text-xs font-semibold text-slate-700 mb-1">House / Street / Landmark *</label>
-                  <input type="text" id="user-address" required placeholder="Flat 4B, Green View Residency, Tirupati"
+                  <input type="text" id="user-address" required placeholder="Flat 4B, Green View Residency, Tirupati" oninput="saveProfileDraft()"
                     class="w-full px-3.5 py-2.5 text-sm rounded-xl border border-slate-300 focus:outline-none focus:ring-2 focus:ring-sky-500 focus:border-sky-500 bg-white" />
                 </div>
 
@@ -223,6 +251,23 @@
                   </div>
                 </div>
 
+                <!-- Mobile Camera / Issue Photo Attachment -->
+                <div>
+                  <label class="block text-xs font-semibold text-slate-700 mb-1">Attach Issue Photo (Optional — opens camera on mobile)</label>
+                  <div class="flex items-center gap-2">
+                    <label class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 text-xs font-semibold text-slate-700 cursor-pointer">
+                      📷 Take / Upload Photo
+                      <input type="file" id="issue-photo-input" accept="image/*" capture="environment" class="hidden" onchange="handlePhotoSelected(event)" />
+                    </label>
+                    <button type="button" id="clear-photo-btn" onclick="clearPhoto()" class="hidden text-xs text-rose-600 font-semibold hover:underline cursor-pointer">
+                      Remove Photo
+                    </button>
+                  </div>
+                  <div id="photo-preview-wrap" class="hidden mt-2">
+                    <img id="photo-preview-img" alt="Issue attachment preview" class="w-full h-32 object-cover rounded-xl border border-slate-200" />
+                  </div>
+                </div>
+
                 <button type="submit" class="w-full py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-md shadow-sky-600/20 transition-all cursor-pointer">
                   Find Nearest Plumbers &amp; Lock Quote →
                 </button>
@@ -235,12 +280,12 @@
     </section>
 
     <!-- Nearby Plumbers Section -->
-    <section id="nearby-plumbers" class="py-14 sm:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+    <section id="nearby-plumbers" class="py-12 sm:py-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
           <span class="text-xs font-mono-tech font-semibold uppercase tracking-wider text-sky-600">LIVE RADAR DISPATCH</span>
           <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">Nearby Verified Plumbers</h2>
-          <p id="radar-subtitle" class="text-sm text-slate-600 mt-1">Showing active sample technicians sorted by proximity and estimated arrival time.</p>
+          <p id="radar-subtitle" class="text-sm text-slate-600 mt-1">Showing sample demonstration technicians sorted by proximity.</p>
         </div>
 
         <!-- Filter Pills -->
@@ -257,8 +302,26 @@
         </div>
       </div>
 
-      <!-- Plumber Cards Grid (Populated dynamically via JS) -->
+      <div class="mb-6 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs">
+        <strong>Static GitHub Pages Mode:</strong> Technician profiles and phone numbers below are clearly labelled sample demonstration data saved locally in your browser.
+      </div>
+
+      <!-- Plumber Cards Grid -->
       <div id="plumbers-grid" class="grid md:grid-cols-2 lg:grid-cols-3 gap-6"></div>
+    </section>
+
+    <!-- Persistent Local Bookings Section -->
+    <section id="my-bookings" class="py-10 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 border-t border-slate-200">
+      <div class="flex items-center justify-between gap-3 mb-5">
+        <div>
+          <span class="text-xs font-mono-tech font-semibold uppercase tracking-wider text-sky-600">SAVED ON THIS DEVICE</span>
+          <h2 class="text-2xl font-extrabold text-slate-900 mt-0.5">My Dispatched Bookings</h2>
+        </div>
+        <button type="button" onclick="clearAllBookings()" class="text-xs font-semibold text-slate-500 hover:text-rose-600 cursor-pointer">
+          Clear History
+        </button>
+      </div>
+      <div id="bookings-list" class="grid md:grid-cols-2 gap-4"></div>
     </section>
 
     <!-- Transparent Rate Card Section -->
@@ -318,6 +381,14 @@
     </section>
   </main>
 
+  <!-- Mobile Bottom Navigation -->
+  <nav class="md:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 z-40 flex justify-around py-2 px-1 text-[11px] font-semibold text-slate-600">
+    <a href="#user-setup" class="flex flex-col items-center gap-0.5 text-sky-600">📍<span>Details</span></a>
+    <a href="#nearby-plumbers" class="flex flex-col items-center gap-0.5">🔧<span>Plumbers</span></a>
+    <a href="#my-bookings" class="flex flex-col items-center gap-0.5">📋<span>Bookings</span></a>
+    <a href="#pricing-guide" class="flex flex-col items-center gap-0.5">₹<span>Rates</span></a>
+  </nav>
+
   <!-- Footer -->
   <footer class="bg-slate-900 text-slate-400 py-10 text-xs">
     <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -354,8 +425,11 @@
     </div>
   </dialog>
 
-  <!-- Interactive Geolocation, Distance & Pricing Engine -->
+  <!-- Interactive Geolocation, Map, Storage & Pricing Engine -->
   <script>
+    const PROFILE_STORAGE_KEY = 'plumbeasy_v5_profile';
+    const BOOKINGS_STORAGE_KEY = 'plumbeasy_v5_bookings';
+
     // Default reference coordinates (Tirupati/Chittoor corridor fallback) before GPS lock
     let userLocation = {
       lat: 13.6288,
@@ -365,6 +439,11 @@
 
     let currentFilter = 'all';
     let selectedPlumberId = null;
+    let attachedPhotoDataUrl = '';
+    let deferredInstallPrompt = null;
+    let mapInstance = null;
+    let userMarker = null;
+    let plumberMarkers = [];
 
     // Sample demonstration plumber fleet with relative coordinates (fictional contacts)
     const plumbersData = [
@@ -454,6 +533,15 @@
       }
     ];
 
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
     function toRad(deg) {
       return (deg * Math.PI) / 180;
     }
@@ -495,6 +583,67 @@
       return { ...plumber, pLat, pLng, distanceKm, etaMins, laborCost, expressFee: quote.expressFee, totalQuote, osmRouteUrl };
     }
 
+    function initMap() {
+      if (typeof L === 'undefined') return;
+      const el = document.getElementById('dispatch-map');
+      if (!el || mapInstance) return;
+
+      mapInstance = L.map(el).setView([userLocation.lat, userLocation.lng], 13);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        attribution: '&copy; OpenStreetMap contributors',
+        maxZoom: 19
+      }).addTo(mapInstance);
+
+      mapInstance.on('click', (e) => {
+        userLocation = {
+          lat: Number(e.latlng.lat.toFixed(5)),
+          lng: Number(e.latlng.lng.toFixed(5)),
+          isLiveGPS: true
+        };
+        document.getElementById('geo-title').textContent = 'Custom Map Pin Locked';
+        document.getElementById('geo-coords').textContent = `${userLocation.lat}, ${userLocation.lng} (Pinned on map)`;
+        document.getElementById('header-location-label').textContent = `${userLocation.lat.toFixed(3)}, ${userLocation.lng.toFixed(3)}`;
+        document.getElementById('map-mode-badge').textContent = 'Pinned on Map';
+        renderPlumbers();
+        updateMapMarkers();
+      });
+
+      updateMapMarkers();
+    }
+
+    function createMapBadgeIcon(color, label) {
+      return L.divIcon({
+        className: 'pe-map-pin',
+        html: `<div style="transform:translate(-50%,-100%);display:flex;flex-direction:column;align-items:center;">
+          <span style="background:${color};color:#fff;font-size:10px;font-weight:700;padding:2px 6px;border-radius:999px;white-space:nowrap;box-shadow:0 2px 6px rgba(0,0,0,0.25);">${escapeHtml(label)}</span>
+          <span style="width:12px;height:12px;border-radius:50%;background:${color};border:2px solid #fff;margin-top:2px;"></span>
+        </div>`,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+    }
+
+    function updateMapMarkers() {
+      if (!mapInstance || typeof L === 'undefined') return;
+      if (userMarker) userMarker.remove();
+      plumberMarkers.forEach((m) => m.remove());
+      plumberMarkers = [];
+
+      userMarker = L.marker([userLocation.lat, userLocation.lng], {
+        icon: createMapBadgeIcon('#0f172a', 'Your Location')
+      }).addTo(mapInstance);
+
+      plumbersData.forEach((p) => {
+        const m = computePlumberMetrics(p);
+        const marker = L.marker([m.pLat, m.pLng], {
+          icon: createMapBadgeIcon(m.available ? '#0284c7' : '#64748b', `${m.id} (${m.distanceKm} km)`)
+        }).addTo(mapInstance);
+        plumberMarkers.push(marker);
+      });
+
+      mapInstance.setView([userLocation.lat, userLocation.lng], 13);
+    }
+
     function detectUserLocation() {
       const titleEl = document.getElementById('geo-title');
       const coordsEl = document.getElementById('geo-coords');
@@ -503,7 +652,7 @@
 
       if (!navigator.geolocation) {
         titleEl.textContent = 'GPS unavailable in this browser';
-        coordsEl.textContent = 'Using Tirupati reference coordinates (13.6288, 79.4192)';
+        coordsEl.textContent = `Using reference (${userLocation.lat}, ${userLocation.lng}) or tap map`;
         return;
       }
 
@@ -520,17 +669,124 @@
           titleEl.textContent = 'Live GPS Location Locked';
           coordsEl.textContent = `${userLocation.lat}, ${userLocation.lng} (±${Math.round(pos.coords.accuracy)}m)`;
           headerLabel.textContent = `${userLocation.lat.toFixed(3)}, ${userLocation.lng.toFixed(3)}`;
+          document.getElementById('map-mode-badge').textContent = 'Live GPS';
           statusBox.classList.remove('bg-slate-50', 'border-slate-200');
           statusBox.classList.add('bg-emerald-50', 'border-emerald-200');
           renderPlumbers();
+          updateMapMarkers();
         },
         (err) => {
-          titleEl.textContent = err.code === 1 ? 'GPS permission denied — using fallback' : 'GPS unavailable — using fallback';
+          titleEl.textContent = err.code === 1 ? 'GPS permission denied — tap map to pin' : 'GPS unavailable — tap map to pin';
           coordsEl.textContent = `${userLocation.lat}, ${userLocation.lng} (Sample Reference)`;
           renderPlumbers();
+          updateMapMarkers();
         },
         { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 }
       );
+    }
+
+    function handlePhotoSelected(event) {
+      const file = event.target.files?.[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        attachedPhotoDataUrl = String(reader.result || '');
+        document.getElementById('photo-preview-img').src = attachedPhotoDataUrl;
+        document.getElementById('photo-preview-wrap').classList.remove('hidden');
+        document.getElementById('clear-photo-btn').classList.remove('hidden');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearPhoto() {
+      attachedPhotoDataUrl = '';
+      document.getElementById('issue-photo-input').value = '';
+      document.getElementById('photo-preview-wrap').classList.add('hidden');
+      document.getElementById('clear-photo-btn').classList.add('hidden');
+    }
+
+    function saveProfileDraft() {
+      try {
+        localStorage.setItem(
+          PROFILE_STORAGE_KEY,
+          JSON.stringify({
+            name: document.getElementById('user-name').value,
+            phone: document.getElementById('user-phone').value,
+            address: document.getElementById('user-address').value
+          })
+        );
+      } catch (_err) {}
+    }
+
+    function loadProfileDraft() {
+      try {
+        const raw = localStorage.getItem(PROFILE_STORAGE_KEY);
+        if (!raw) return;
+        const p = JSON.parse(raw);
+        if (p.name) document.getElementById('user-name').value = p.name;
+        if (p.phone) document.getElementById('user-phone').value = p.phone;
+        if (p.address) document.getElementById('user-address').value = p.address;
+      } catch (_err) {}
+    }
+
+    function getStoredBookings() {
+      try {
+        return JSON.parse(localStorage.getItem(BOOKINGS_STORAGE_KEY) || '[]');
+      } catch (_err) {
+        return [];
+      }
+    }
+
+    function saveBookings(list) {
+      try {
+        localStorage.setItem(BOOKINGS_STORAGE_KEY, JSON.stringify(list));
+      } catch (_err) {}
+    }
+
+    function clearAllBookings() {
+      saveBookings([]);
+      renderBookings();
+    }
+
+    function cancelBooking(code) {
+      const updated = getStoredBookings().map((b) =>
+        b.code === code ? { ...b, status: 'CANCELLED' } : b
+      );
+      saveBookings(updated);
+      renderBookings();
+    }
+
+    function renderBookings() {
+      const container = document.getElementById('bookings-list');
+      const list = getStoredBookings();
+      if (!list.length) {
+        container.innerHTML = `
+          <div class="card-surface p-5 text-sm text-slate-500 md:col-span-2">
+            No bookings dispatched yet on this device. Select any available plumber above and click <strong>Book &amp; Lock Rate</strong>.
+          </div>
+        `;
+        return;
+      }
+
+      container.innerHTML = list
+        .map((b) => `
+          <div class="card-surface p-5 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="font-mono-tech text-xs font-bold text-sky-700">${escapeHtml(b.code)}</span>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded-full ${b.status === 'CANCELLED' ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}">
+                ${escapeHtml(b.status)}
+              </span>
+            </div>
+            <div class="font-extrabold text-slate-900">${escapeHtml(b.plumberName)}</div>
+            <div class="text-xs text-slate-600">${escapeHtml(b.serviceLabel)} • <strong>₹${Number(b.totalQuote)}</strong> • ETA ~${Number(b.etaMins)} mins</div>
+            <div class="text-xs text-slate-500">${escapeHtml(b.address)}</div>
+            <div class="flex flex-wrap items-center gap-2 pt-2">
+              <a href="tel:${escapeHtml(b.plumberPhone)}" class="px-3 py-1.5 rounded-lg bg-slate-900 text-white text-xs font-semibold">Call ${escapeHtml(b.plumberPhone)}</a>
+              ${b.status !== 'CANCELLED' ? `<button type="button" onclick="cancelBooking('${escapeHtml(b.code)}')" class="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 cursor-pointer">Cancel</button>` : ''}
+            </div>
+          </div>
+        `)
+        .join('');
     }
 
     function filterPlumbers(filterKey) {
@@ -550,9 +806,9 @@
 
     function handleFormSubmit(event) {
       event.preventDefault();
+      saveProfileDraft();
       recalculateRates();
-      const target = document.getElementById('nearby-plumbers');
-      target.scrollIntoView({ behavior: 'smooth' });
+      document.getElementById('nearby-plumbers').scrollIntoView({ behavior: 'smooth' });
     }
 
     function renderPlumbers() {
@@ -572,7 +828,7 @@
         return a.distanceKm - b.distanceKm;
       });
 
-      subtitle.textContent = `Showing ${list.length} sample technicians sorted by proximity for "${quote.serviceLabel}" (${userLocation.isLiveGPS ? 'Live GPS' : 'Reference Coordinates'}).`;
+      subtitle.textContent = `Showing ${list.length} sample technicians sorted by proximity for "${quote.serviceLabel}" (${userLocation.isLiveGPS ? 'Pinned/GPS Location' : 'Reference Coordinates'}).`;
 
       grid.innerHTML = list
         .map((p) => `
@@ -580,9 +836,9 @@
             <div>
               <div class="flex items-start justify-between gap-2 mb-3">
                 <div>
-                  <span class="inline-block text-[10px] font-mono-tech font-bold uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 mb-1">${p.badge}</span>
-                  <h3 class="text-base font-extrabold text-slate-900">${p.name}</h3>
-                  <p class="text-xs text-slate-500">${p.specialty}</p>
+                  <span class="inline-block text-[10px] font-mono-tech font-bold uppercase px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200 mb-1">${escapeHtml(p.badge)}</span>
+                  <h3 class="text-base font-extrabold text-slate-900">${escapeHtml(p.name)}</h3>
+                  <p class="text-xs text-slate-500">${escapeHtml(p.specialty)}</p>
                 </div>
                 <span class="text-xs font-semibold px-2.5 py-1 rounded-full ${p.available ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-slate-100 text-slate-500'}">
                   ${p.available ? 'Available' : 'Busy'}
@@ -612,8 +868,8 @@
                   <div class="text-lg font-extrabold text-slate-900">₹${p.totalQuote}</div>
                 </div>
                 <div class="text-right text-[11px] text-slate-500">
-                  <div>${p.experience}</div>
-                  <div class="font-mono-tech">${p.id}</div>
+                  <div>${escapeHtml(p.experience)}</div>
+                  <div class="font-mono-tech">${escapeHtml(p.id)}</div>
                 </div>
               </div>
 
@@ -623,7 +879,7 @@
                   Route
                 </a>
                 <button type="button"
-                  onclick="openBookingModal('${p.id}')"
+                  onclick="openBookingModal('${escapeHtml(p.id)}')"
                   ${p.available ? '' : 'disabled'}
                   class="flex-1 py-2.5 px-4 rounded-xl text-xs font-bold transition-all cursor-pointer ${p.available ? 'bg-sky-600 hover:bg-sky-700 text-white shadow-sm' : 'bg-slate-200 text-slate-500 cursor-not-allowed'}">
                   ${p.available ? 'Book & Lock Rate' : 'Currently On Job'}
@@ -649,13 +905,14 @@
       document.getElementById('modal-plumber-name').textContent = `Book ${p.name}`;
       document.getElementById('modal-body').innerHTML = `
         <div class="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
-          <div><strong class="text-slate-900">Customer:</strong> ${name} (${phone})</div>
-          <div><strong class="text-slate-900">Address:</strong> ${address}</div>
+          <div><strong class="text-slate-900">Customer:</strong> ${escapeHtml(name)} (${escapeHtml(phone)})</div>
+          <div><strong class="text-slate-900">Address:</strong> ${escapeHtml(address)}</div>
           <div><strong class="text-slate-900">Coordinates:</strong> <span class="font-mono-tech">${userLocation.lat}, ${userLocation.lng}</span></div>
         </div>
+        ${attachedPhotoDataUrl ? `<img src="${attachedPhotoDataUrl}" alt="Attached issue photo" class="w-full h-28 object-cover rounded-xl border border-slate-200" />` : ''}
         <div class="space-y-1.5 text-xs">
-          <div class="flex justify-between"><span>Issue Category:</span><strong class="text-slate-900">${quote.serviceLabel}</strong></div>
-          <div class="flex justify-between"><span>Dispatch Speed:</span><strong class="text-slate-900">${quote.urgencyLabel}</strong></div>
+          <div class="flex justify-between"><span>Issue Category:</span><strong class="text-slate-900">${escapeHtml(quote.serviceLabel)}</strong></div>
+          <div class="flex justify-between"><span>Dispatch Speed:</span><strong class="text-slate-900">${escapeHtml(quote.urgencyLabel)}</strong></div>
           <div class="flex justify-between"><span>Distance / ETA:</span><strong class="text-sky-700">${p.distanceKm} km (~${p.etaMins} mins)</strong></div>
           <div class="flex justify-between"><span>Base Labor Quote:</span><strong>₹${p.laborCost}</strong></div>
           <div class="flex justify-between"><span>Express Dispatch Fee:</span><strong>₹${p.expressFee}</strong></div>
@@ -665,7 +922,7 @@
           </div>
         </div>
         <div class="text-[11px] text-slate-500 bg-sky-50 border border-sky-100 rounded-lg p-2.5">
-          Note: Sample demonstration technician contact (${p.phone}). Inspection fee (₹99) is waived upon repair approval.
+          Note: Sample demonstration technician contact (${escapeHtml(p.phone)}). Inspection fee (₹99) is waived upon repair approval.
         </div>
       `;
 
@@ -691,24 +948,64 @@
 
       const rawPlumber = plumbersData.find((p) => p.id === selectedPlumberId);
       const p = rawPlumber ? computePlumberMetrics(rawPlumber) : null;
+      const quote = getSelectedQuoteConfig();
       const dispatchCode = 'DSP-' + Math.random().toString(36).substring(2, 8).toUpperCase();
+
+      const existing = getStoredBookings();
+      existing.unshift({
+        code: dispatchCode,
+        plumberName: p ? p.name : 'Assigned Pro',
+        plumberPhone: p ? p.phone : '+91 90000 00101',
+        serviceLabel: quote.serviceLabel,
+        totalQuote: p ? p.totalQuote : quote.baseRate,
+        etaMins: p ? p.etaMins : 18,
+        address: addrInput.value.trim(),
+        status: 'DISPATCHED',
+        createdAt: new Date().toISOString()
+      });
+      saveBookings(existing);
+      renderBookings();
 
       document.getElementById('modal-plumber-name').textContent = 'Dispatch Confirmed';
       document.getElementById('modal-body').innerHTML = `
         <div class="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 space-y-2">
           <div class="font-extrabold text-sm">Booking ID: <span class="font-mono-tech">${dispatchCode}</span></div>
           <p class="text-xs">
-            <strong>${p ? p.name : 'Assigned Pro'}</strong> has been queued for <strong>${addrInput.value.trim()}</strong>.
+            <strong>${escapeHtml(p ? p.name : 'Assigned Pro')}</strong> has been queued for <strong>${escapeHtml(addrInput.value.trim())}</strong>.
             Estimated arrival: <strong>${p ? p.etaMins : 18} mins</strong>.
           </p>
-          <p class="text-[11px] text-emerald-700">Sample Contact: ${p ? p.phone : ''}</p>
+          <p class="text-[11px] text-emerald-700">Sample Contact: ${escapeHtml(p ? p.phone : '')}</p>
         </div>
       `;
       document.getElementById('modal-actions').classList.add('hidden');
     }
 
-    // Initial render
+    // PWA install prompt & Service Worker registration (relative path for GitHub Pages)
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      document.getElementById('install-pwa-btn').classList.remove('hidden');
+    });
+
+    async function triggerPwaInstall() {
+      if (!deferredInstallPrompt) return;
+      deferredInstallPrompt.prompt();
+      await deferredInstallPrompt.userChoice;
+      deferredInstallPrompt = null;
+      document.getElementById('install-pwa-btn').classList.add('hidden');
+    }
+
+    if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+
+    // Initialize app
+    loadProfileDraft();
     renderPlumbers();
+    renderBookings();
+    initMap();
   </script>
 </body>
 </html>
